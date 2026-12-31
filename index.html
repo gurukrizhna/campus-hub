@@ -1,4 +1,4 @@
- <!doctype html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -11,12 +11,12 @@
     <h1 class="text-2xl font-bold tracking-tight">Campus-Hub</h1>
     <p class="text-sm text-slate-400 mt-1">Sign in with your university-registered Google account.</p>
 
-    <button id="googleLoginBtn"
-      class="mt-6 w-full rounded-2xl bg-indigo-600 hover:bg-indigo-500 px-4 py-3 font-semibold transition">
+    <button id="googleLoginBtn" type="button"
+      class="mt-6 w-full rounded-2xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 px-4 py-3 font-semibold transition">
       Continue with Google
     </button>
 
-    <p id="statusMsg" class="mt-4 text-sm text-amber-300 min-h-[1.25rem]"></p>
+    <p id="statusMsg" class="mt-4 text-sm text-amber-300 min-h-[1.25rem]" role="status" aria-live="polite"></p>
   </main>
 
   <footer class="text-center text-xs text-slate-400 py-4">
@@ -28,39 +28,78 @@
   <script type="module">
     import { signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import { collection, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-    import { auth, googleProvider, db } from "./js/firebase-config.js";
+    import { auth, provider, db } from "./js/firebase-config.js";
 
     const btn = document.getElementById("googleLoginBtn");
     const statusMsg = document.getElementById("statusMsg");
+    let isVerifying = false;
+
+    function setBusy(busy) {
+      btn.disabled = busy;
+      btn.textContent = busy ? "Signing in..." : "Continue with Google";
+    }
 
     async function verifyAndRoute(user) {
-      statusMsg.textContent = "Checking university roster...";
-      const q = query(collection(db, "users_roster"), where("email", "==", user.email.toLowerCase()));
-      const snap = await getDocs(q);
+      if (isVerifying) return;
+      isVerifying = true;
+      setBusy(true);
 
-      if (snap.empty) {
-        await signOut(auth);
-        statusMsg.textContent = "User not found. Please contact your concerned HOD.";
-        return;
+      try {
+        statusMsg.textContent = "Checking university roster...";
+        const email = (user?.email || "").trim().toLowerCase();
+        if (!email) {
+          await signOut(auth);
+          statusMsg.textContent = "No email found on this Google account.";
+          return;
+        }
+
+        const q = query(collection(db, "users_roster"), where("email", "==", email));
+        const snap = await getDocs(q);
+
+        if (snap.empty) {
+          await signOut(auth);
+          statusMsg.textContent = "User not found. Please contact your concerned HOD.";
+          return;
+        }
+
+        const roster = snap.docs[0].data() || {};
+        sessionStorage.setItem("campus_role", String(roster.role || "student"));
+        sessionStorage.setItem("campus_reg", String(roster.regNo || ""));
+        window.location.replace("./app.html");
+      } catch (err) {
+        console.error("Roster verification failed:", err);
+        statusMsg.textContent = `Verification error (${err?.code || "firestore"}). Check rules or console.`;
+      } finally {
+        isVerifying = false;
+        setBusy(false);
       }
-
-      const roster = snap.docs[0].data();
-      sessionStorage.setItem("campus_role", roster.role || "student");
-      sessionStorage.setItem("campus_reg", roster.regNo || "");
-      window.location.replace("./app.html");
     }
 
     btn.addEventListener("click", async () => {
+      statusMsg.textContent = "";
+      setBusy(true);
       try {
-        const res = await signInWithPopup(auth, googleProvider);
+        const res = await signInWithPopup(auth, provider);
         await verifyAndRoute(res.user);
       } catch (err) {
-        statusMsg.textContent = "Sign-in cancelled or failed.";
+        console.error("Google sign-in failed:", err);
+        const code = err?.code || "";
+        if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+          statusMsg.textContent = "Sign-in cancelled.";
+        } else if (code === "auth/unauthorized-domain") {
+          statusMsg.textContent = "Domain not authorized in Firebase Auth settings.";
+        } else {
+          statusMsg.textContent = `Sign-in failed${code ? ` (${code})` : ""}.`;
+        }
+      } finally {
+        setBusy(false);
       }
     });
 
     onAuthStateChanged(auth, (user) => {
-      if (user) verifyAndRoute(user);
+      if (user) {
+        verifyAndRoute(user);
+      }
     });
   </script>
 </body>
