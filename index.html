@@ -27,58 +27,113 @@
 
   <script type="module">
     import { signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-    import { collection, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { collection, query, where, limit, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
     import { auth, provider, db } from "./js/firebase-config.js";
+
+    const ROSTER_COLLECTION = "users_roster";
+    const QUERY_TIMEOUT_MS = 8000;
 
     const btn = document.getElementById("googleLoginBtn");
     const statusMsg = document.getElementById("statusMsg");
-    let isVerifying = false;
 
-    function setBusy(busy) {
+    let activeVerifyPromise = null;
+    let lastVerifiedUid = null;
+
+    function setBusy(busy, label = "Continue with Google") {
       btn.disabled = busy;
-      btn.textContent = busy ? "Signing in..." : "Continue with Google";
+      btn.textContent = busy ? label : "Continue with Google";
+    }
+
+    function withTimeout(promise, ms, label = "Request timed out") {
+      return Promise.race([
+        promise,
+        new Promise((_, reject) => {
+          setTimeout(() => {
+            const err = new Error(label);
+            err.code = "timeout";
+            reject(err);
+          }, ms);
+        })
+      ]);
+    }
+
+    async function findRosterRecord(email) {
+      const colRef = collection(db, ROSTER_COLLECTION);
+
+      // 1) Fast exact lowercase match
+      const qExact = query(colRef, where("email", "==", email), limit(1));
+      const snapExact = await withTimeout(getDocs(qExact), QUERY_TIMEOUT_MS, "Roster query timed out");
+      if (!snapExact.empty) {
+        return snapExact.docs[0].data() || {};
+      }
+
+      // 2) Fallback for mixed-case / emailLower field if present
+      const qLower = query(colRef, where("emailLower", "==", email), limit(1));
+      const snapLower = await withTimeout(getDocs(qLower), QUERY_TIMEOUT_MS, "Roster fallback query timed out");
+      if (!snapLower.empty) {
+        return snapLower.docs[0].data() || {};
+      }
+
+      return null;
     }
 
     async function verifyAndRoute(user) {
-      if (isVerifying) return;
-      isVerifying = true;
-      setBusy(true);
+      if (!user) return;
+      if (activeVerifyPromise) return activeVerifyPromise;
 
-      try {
-        statusMsg.textContent = "Checking university roster...";
-        const email = (user?.email || "").trim().toLowerCase();
-        if (!email) {
-          await signOut(auth);
-          statusMsg.textContent = "No email found on this Google account.";
-          return;
+      activeVerifyPromise = (async () => {
+        setBusy(true, "Checking roster...");
+        try {
+          statusMsg.textContent = "Checking university roster...";
+          const email = (user.email || "").trim().toLowerCase();
+          console.log("AUTH_EMAIL:", email, "UID:", user.uid);
+
+          if (!email) {
+            sessionStorage.clear();
+            await signOut(auth);
+            statusMsg.textContent = "No email found on this Google account.";
+            return;
+          }
+
+          const roster = await findRosterRecord(email);
+          console.log("ROSTER_RESULT:", roster);
+
+          if (!roster) {
+            sessionStorage.clear();
+            lastVerifiedUid = null;
+            await signOut(auth);
+            statusMsg.textContent = `User not found (${email}). Contact HOD or sync ${ROSTER_COLLECTION}.`;
+            return;
+          }
+
+          lastVerifiedUid = user.uid;
+          sessionStorage.setItem("campus_role", String(roster.role || "student"));
+          sessionStorage.setItem("campus_reg", String(roster.regNo || ""));
+          sessionStorage.setItem("campus_email", email);
+          sessionStorage.setItem("campus_name", String(roster.name || user.displayName || ""));
+          window.location.replace("./app.html");
+        } catch (err) {
+          console.error("ROSTER_DEBUG:", err, auth.currentUser?.email);
+          const code = err?.code || "firestore";
+          if (code === "permission-denied") {
+            statusMsg.textContent = "Firestore permission denied. Check Security Rules for users_roster.";
+          } else if (code === "timeout") {
+            statusMsg.textContent = "Roster check timed out. Check network or Firestore database status.";
+          } else {
+            statusMsg.textContent = `Verification error (${code}). Check console.`;
+          }
+        } finally {
+          setBusy(false);
+          activeVerifyPromise = null;
         }
+      })();
 
-        const q = query(collection(db, "users_roster"), where("email", "==", email));
-        const snap = await getDocs(q);
-
-        if (snap.empty) {
-          await signOut(auth);
-          statusMsg.textContent = "User not found. Please contact your concerned HOD.";
-          return;
-        }
-
-        const roster = snap.docs[0].data() || {};
-        sessionStorage.setItem("campus_role", String(roster.role || "student"));
-        sessionStorage.setItem("campus_reg", String(roster.regNo || ""));
-        window.location.replace("./app.html");
-      } catch (err) {
-        console.error("ROSTER_DEBUG:", err, auth.currentUser?.email);
-        console.error("Roster verification failed:", err);
-        statusMsg.textContent = `Verification error (${err?.code || "firestore"}). Check rules or console.`;
-      } finally {
-        isVerifying = false;
-        setBusy(false);
-      }
+      return activeVerifyPromise;
     }
 
     btn.addEventListener("click", async () => {
       statusMsg.textContent = "";
-      setBusy(true);
+      setBusy(true, "Signing in...");
       try {
         const res = await signInWithPopup(auth, provider);
         await verifyAndRoute(res.user);
@@ -92,13 +147,12 @@
         } else {
           statusMsg.textContent = `Sign-in failed${code ? ` (${code})` : ""}.`;
         }
-      } finally {
         setBusy(false);
       }
     });
 
     onAuthStateChanged(auth, (user) => {
-      if (user) {
+      if (user && user.uid !== lastVerifiedUid) {
         verifyAndRoute(user);
       }
     });
