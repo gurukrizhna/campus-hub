@@ -1,131 +1,259 @@
 import {
-  collection,
+  ref,
+  push,
+  set,
+  get,
+  update,
+  onValue,
+  onChildAdded,
   query,
-  where,
-  getDocs,
-  addDoc,
-  doc,
-  getDoc,
-  updateDoc,
-  serverTimestamp,
-  Timestamp
-} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { findProfanity, escapeText, isSafeHttpsUrl } from "./security.js";
+  limitToLast,
+  serverTimestamp
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import { rtdb } from "./firebase-config.js";
+import {
+  findVulgarWords,
+  canSendChatRequest,
+  sanitizePublicProfile
+} from "./security.js";
 
-const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
-const MAX_DAILY_OTHER_DEPT_REQUESTS = 10;
+const REQUESTS_PATH = "chat_requests";
+const REQUEST_STATE_PATH = "chat_request_state";
+const CHATS_PATH = "chats";
+const PRIORITY_PATH = "priority_messages";
+const COMPLAINTS_PATH = "complaints";
 
-export async function lookupByRegNo(db, rawRegNo) {
-  const regNo = String(rawRegNo || "").replace(/^@/, "").trim();
-  if (!regNo) return null;
+export const COMPLAINT_CATEGORIES = [
+  "Classroom / Lab Issue",
+  "Harassment / Bullying",
+  "Ragging",
+  "Attendance / Internal Marks",
+  "Fee / Scholarship",
+  "Transport / Hostel",
+  "Custom"
+];
 
-  const snap = await getDoc(doc(db, "users_public", regNo));
-  if (!snap.exists()) return null;
-  return { id: snap.id, ...snap.data() };
+export const PRIORITY_RANK = {
+  registrar: 3,
+  hod: 2,
+  staff: 1,
+  admin: 3
+};
+
+/**
+ * Deterministic room ID for 1-to-1 chat between two register numbers.
+ */
+export function getDirectRoomId(regA, regB) {
+  return [String(regA).trim().toUpperCase(), String(regB).trim().toUpperCase()]
+    .sort()
+    .join("__");
 }
 
-export async function sendMessageRequest(db, sender, targetRegNo) {
-  const target = await lookupByRegNo(db, targetRegNo);
-  if (!target) {
-    throw new Error("Register number not found.");
-  }
-  if (target.ownerUid === sender.uid) {
-    throw new Error("You cannot send a request to yourself.");
-  }
+/**
+ * Send a chat request by target register number.
+ * Enforces: 10/day for other departments, unlimited for same dept, 30-day reject cooldown.
+ */
+export async function sendChatRequest(senderProfile, targetRecord) {
+  const senderReg = String(senderProfile.regNo || "").trim().toUpperCase();
+  const targetReg = String(targetRecord.regNo || "").trim().toUpperCase();
 
-  // 1. Check 1-month cooldown on previously rejected requests
-  const prevQ = query(
-    collection(db, "message_requests"),
-    where("fromUid", "==", sender.uid),
-    where("toRegNo", "==", target.regNo)
-  );
-  const prevSnap = await getDocs(prevQ);
-  const nowMs = Date.now();
+  if (!senderReg || !targetReg) throw new Error("Register number is required.");
+  if (senderReg === targetReg) throw new Error("Cannot send request to yourself.");
 
-  for (const d of prevSnap.docs) {
-    const data = d.data();
-    if (data.status === "pending") {
-      throw new Error("Request already pending.");
-    }
-    if (data.status === "rejected" && data.rejectedAt?.toMillis) {
-      if (nowMs - data.rejectedAt.toMillis() < THIRTY_DAYS_MS) {
-        const daysLeft = Math.ceil((THIRTY_DAYS_MS - (nowMs - data.rejectedAt.toMillis())) / (24 * 60 * 60 * 1000));
-        throw new Error(`Request was rejected. Try again in ${daysLeft} day(s).`);
-      }
-    }
-  }
+  const stateSnap = await get(ref(rtdb, `${REQUEST_STATE_PATH}/${senderReg}`));
+  const state = stateSnap.val() || {};
 
-  // 2. Cross-department daily limit (10/day); same department = unlimited
-  const sameDept = sender.department && target.department && sender.department === target.department;
-  if (!sameDept) {
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
+  const check = canSendChatRequest(senderProfile, targetRecord, state);
+  if (!check.ok) throw new Error(check.reason);
 
-    const dayQ = query(
-      collection(db, "message_requests"),
-      where("fromUid", "==", sender.uid),
-      where("createdAt", ">=", Timestamp.fromDate(startOfDay))
-    );
-    const daySnap = await getDocs(dayQ);
-    const crossDeptCount = daySnap.docs.filter(docItem => docItem.data().sameDept === false).length;
-
-    if (crossDeptCount >= MAX_DAILY_OTHER_DEPT_REQUESTS) {
-      throw new Error("Daily limit reached (10 requests/day for other departments).");
-    }
-  }
-
-  // Create request with minimal sender details visible to recipient on review
-  return addDoc(collection(db, "message_requests"), {
-    fromUid: sender.uid,
-    fromRegNo: sender.regNo,
-    fromName: escapeText(sender.name),
-    fromDepartment: sender.department || "",
-    toUid: target.ownerUid || "",
-    toRegNo: target.regNo,
-    sameDept: Boolean(sameDept),
+  const reqRef = push(ref(rtdb, `${REQUESTS_PATH}/${targetReg}`));
+  await set(reqRef, {
+    id: reqRef.key,
+    from: sanitizePublicProfile(senderProfile), // strictly no phone/mobile
+    toRegNo: targetReg,
     status: "pending",
     createdAt: serverTimestamp()
   });
-}
 
-export async function respondToRequest(db, requestId, accept) {
-  const ref = doc(db, "message_requests", requestId);
-  if (accept) {
-    await updateDoc(ref, { status: "accepted", respondedAt: serverTimestamp() });
-  } else {
-    await updateDoc(ref, { status: "rejected", rejectedAt: serverTimestamp() });
-  }
-}
+  // Track daily count only if cross-department
+  const sameDept =
+    String(senderProfile.department || "").trim().toLowerCase() ===
+    String(targetRecord.department || "").trim().toLowerCase();
 
-export function validateMessageBeforeSend(text) {
-  const hits = findProfanity(text);
-  return {
-    ok: hits.length === 0,
-    flaggedWords: hits,
-    cleanText: escapeText(text).trim()
-  };
-}
-
-export async function submitComplaint(db, sender, payload) {
-  const check = validateMessageBeforeSend(`${payload.subject || ""} ${payload.details || ""}`);
-  if (!check.ok) {
-    throw new Error(`Remove restricted words before sending: ${check.flaggedWords.join(", ")}`);
+  if (!sameDept) {
+    const today = new Date().toISOString().slice(0, 10);
+    const prev = Number(state.otherDeptCount?.[today] || 0);
+    await update(ref(rtdb, `${REQUEST_STATE_PATH}/${senderReg}/otherDeptCount`), {
+      [today]: prev + 1
+    });
   }
 
-  const safeAttachmentUrl = payload.attachmentUrl && isSafeHttpsUrl(payload.attachmentUrl)
-    ? payload.attachmentUrl.trim()
-    : "";
+  return reqRef.key;
+}
 
-  return addDoc(collection(db, "complaints"), {
-    senderUid: sender.uid,
-    senderRegNo: sender.regNo,
-    department: sender.department || "",
-    targetRole: payload.targetRole || "staff", // staff | hod | registrar
-    category: payload.category || "custom",
-    subject: escapeText(payload.subject || "").slice(0, 120),
-    details: escapeText(payload.details || "").slice(0, 2000),
-    attachmentUrl: safeAttachmentUrl,
+/**
+ * Receiver accepts or rejects a pending chat request.
+ * On reject, writes 30-day cooldown timestamp for the sender.
+ */
+export async function respondToChatRequest(receiverProfile, requestId, senderRegNo, decision) {
+  const receiverReg = String(receiverProfile.regNo || "").trim().toUpperCase();
+  const senderReg = String(senderRegNo || "").trim().toUpperCase();
+  const reqPath = `${REQUESTS_PATH}/${receiverReg}/${requestId}`;
+
+  if (decision === "accept") {
+    const roomId = getDirectRoomId(receiverReg, senderReg);
+    await update(ref(rtdb, reqPath), {
+      status: "accepted",
+      roomId,
+      respondedAt: serverTimestamp()
+    });
+    return { status: "accepted", roomId };
+  }
+
+  await update(ref(rtdb, reqPath), {
+    status: "rejected",
+    respondedAt: serverTimestamp()
+  });
+  await update(ref(rtdb, `${REQUEST_STATE_PATH}/${senderReg}/rejectedAt`), {
+    [receiverReg]: Date.now()
+  });
+  return { status: "rejected", roomId: null };
+}
+
+/**
+ * Live listener for incoming chat requests (for the receiver).
+ */
+export function subscribeIncomingRequests(myRegNo, callback) {
+  const reg = String(myRegNo || "").trim().toUpperCase();
+  return onValue(ref(rtdb, `${REQUESTS_PATH}/${reg}`), (snap) => {
+    const val = snap.val() || {};
+    const list = Object.values(val)
+      .filter((r) => r.status === "pending")
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    callback(list);
+  });
+}
+
+/**
+ * Live listener for a chat room's latest 50 messages.
+ */
+export function subscribeRoom(roomId, onMessage) {
+  const q = query(ref(rtdb, `${CHATS_PATH}/${roomId}/messages`), limitToLast(50));
+  return onChildAdded(q, (snap) => onMessage({ id: snap.key, ...snap.val() }));
+}
+
+/**
+ * Send a chat message with built-in vulgar word detection (English, Tamil, Thanglish).
+ * Returns { ok: false, flaggedWords } if blocked so UI can highlight them.
+ */
+export async function sendMessage(roomId, senderProfile, text) {
+  const clean = String(text || "").trim();
+  if (!clean) return { ok: false, reason: "Message cannot be empty.", flaggedWords: [] };
+
+  const flaggedWords = findVulgarWords(clean);
+  if (flaggedWords.length > 0) {
+    return {
+      ok: false,
+      reason: "Remove highlighted words before sending.",
+      flaggedWords
+    };
+  }
+
+  const msgRef = push(ref(rtdb, `${CHATS_PATH}/${roomId}/messages`));
+  await set(msgRef, {
+    id: msgRef.key,
+    senderRegNo: String(senderProfile.regNo || ""),
+    senderName: String(senderProfile.name || "Student"),
+    role: String(senderProfile.role || "student"),
+    text: clean,
+    createdAt: serverTimestamp()
+  });
+
+  return { ok: true, id: msgRef.key, flaggedWords: [] };
+}
+
+/**
+ * Send a priority pinned broadcast (Staff -> Dept, HOD -> Dept/Staff, Registrar -> All/Dept).
+ */
+export async function sendPriorityMessage(senderProfile, { title, body, targetScope = "department", targetDept = "" }) {
+  const rank = PRIORITY_RANK[senderProfile.role];
+  if (!rank) throw new Error("Only Staff, HOD, Registrar, or Admin can send priority broadcasts.");
+
+  const flaggedWords = findVulgarWords(`${title} ${body}`);
+  if (flaggedWords.length > 0) {
+    return { ok: false, reason: "Remove highlighted words before sending.", flaggedWords };
+  }
+
+  const msgRef = push(ref(rtdb, PRIORITY_PATH));
+  await set(msgRef, {
+    id: msgRef.key,
+    title: String(title || "").trim(),
+    body: String(body || "").trim(),
+    sender: sanitizePublicProfile(senderProfile),
+    priorityRank: rank, // 3=Registrar, 2=HOD, 1=Staff
+    targetScope, // "all" | "department" | "staff_only"
+    targetDept: String(targetDept || senderProfile.department || "").trim(),
+    readBy: {},
+    createdAt: serverTimestamp()
+  });
+
+  return { ok: true, id: msgRef.key };
+}
+
+/**
+ * Mark a priority broadcast as read by the current user (so it unpins for them).
+ */
+export async function markPriorityRead(messageId, myRegNo) {
+  const reg = String(myRegNo || "").trim().toUpperCase();
+  if (!reg) return;
+  await update(ref(rtdb, `${PRIORITY_PATH}/${messageId}/readBy`), { [reg]: true });
+}
+
+/**
+ * Subscribe to priority messages sorted by: unread first -> priorityRank desc -> newest first.
+ */
+export function subscribePriorityMessages(myProfile, callback) {
+  const myReg = String(myProfile.regNo || "").trim().toUpperCase();
+  const myDept = String(myProfile.department || "").trim().toLowerCase();
+
+  return onValue(ref(rtdb, PRIORITY_PATH), (snap) => {
+    const val = snap.val() || {};
+    const list = Object.values(val)
+      .filter((m) => {
+        if (m.targetScope === "all") return true;
+        if (m.targetScope === "staff_only") return ["staff", "hod", "registrar", "admin"].includes(myProfile.role);
+        return String(m.targetDept || "").trim().toLowerCase() === myDept;
+      })
+      .map((m) => ({ ...m, isRead: Boolean(m.readBy?.[myReg]) }))
+      .sort((a, b) => {
+        if (a.isRead !== b.isRead) return a.isRead ? 1 : -1;
+        if (a.priorityRank !== b.priorityRank) return b.priorityRank - a.priorityRank;
+        return (b.createdAt || 0) - (a.createdAt || 0);
+      });
+    callback(list);
+  });
+}
+
+/**
+ * Submit a formal complaint to Staff / HOD / Registrar.
+ */
+export async function raiseComplaint(senderProfile, { toRole, category, subject, details, attachmentUrl = "" }) {
+  const subj = String(subject || "").trim();
+  const desc = String(details || "").trim();
+  if (!subj || !desc) throw new Error("Subject and complaint details are required.");
+
+  const compRef = push(ref(rtdb, COMPLAINTS_PATH));
+  await set(compRef, {
+    id: compRef.key,
+    from: sanitizePublicProfile(senderProfile),
+    toRole: String(toRole || "staff"),
+    category: String(category || "Custom"),
+    subject: subj,
+    details: desc,
+    attachmentUrl: String(attachmentUrl || "").trim(),
     status: "open",
     createdAt: serverTimestamp()
   });
+
+  return compRef.key;
 }
