@@ -27,11 +27,11 @@
 
   <script type="module">
     import { signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-    import { collection, query, where, limit, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-    import { auth, provider, db } from "./js/firebase-config.js";
+    import { auth, provider } from "./js/firebase-config.js";
 
-    const ROSTER_COLLECTION = "users_roster";
-    const QUERY_TIMEOUT_MS = 8000;
+    const SHEET_ID = "1am8jwqFcSesWAwWs54CpJv0Uw9WZmP89mo7DTQmmX88";
+    const SHEET_TAB = "Roster";
+    const FETCH_TIMEOUT_MS = 8000;
 
     const btn = document.getElementById("googleLoginBtn");
     const statusMsg = document.getElementById("statusMsg");
@@ -44,37 +44,65 @@
       btn.textContent = busy ? label : "Continue with Google";
     }
 
-    function withTimeout(promise, ms, label = "Request timed out") {
-      return Promise.race([
-        promise,
-        new Promise((_, reject) => {
-          setTimeout(() => {
-            const err = new Error(label);
-            err.code = "timeout";
-            reject(err);
-          }, ms);
-        })
-      ]);
+    function parseCsvRows(csvText) {
+      const rows = [];
+      let row = [];
+      let val = "";
+      let inQuotes = false;
+
+      for (let i = 0; i < csvText.length; i++) {
+        const ch = csvText[i];
+        const next = csvText[i + 1];
+        if (ch === '"' && inQuotes && next === '"') {
+          val += '"';
+          i++;
+        } else if (ch === '"') {
+          inQuotes = !inQuotes;
+        } else if (ch === "," && !inQuotes) {
+          row.push(val);
+          val = "";
+        } else if ((ch === "\n" || ch === "\r") && !inQuotes) {
+          if (ch === "\r" && next === "\n") i++;
+          row.push(val);
+          if (row.some((c) => c.trim() !== "")) rows.push(row);
+          row = [];
+          val = "";
+        } else {
+          val += ch;
+        }
+      }
+      if (val.length || row.length) {
+        row.push(val);
+        if (row.some((c) => c.trim() !== "")) rows.push(row);
+      }
+
+      if (rows.length < 2) return [];
+      const headers = rows[0].map((h) => h.trim());
+      return rows.slice(1).map((r) => {
+        const obj = {};
+        headers.forEach((h, idx) => {
+          obj[h] = (r[idx] ?? "").trim();
+        });
+        return obj;
+      });
     }
 
-    async function findRosterRecord(email) {
-      const colRef = collection(db, ROSTER_COLLECTION);
-
-      // 1) Fast exact lowercase match
-      const qExact = query(colRef, where("email", "==", email), limit(1));
-      const snapExact = await withTimeout(getDocs(qExact), QUERY_TIMEOUT_MS, "Roster query timed out");
-      if (!snapExact.empty) {
-        return snapExact.docs[0].data() || {};
+    async function fetchWithTimeout(url) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+      try {
+        const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.text();
+      } finally {
+        clearTimeout(timer);
       }
+    }
 
-      // 2) Fallback for mixed-case / emailLower field if present
-      const qLower = query(colRef, where("emailLower", "==", email), limit(1));
-      const snapLower = await withTimeout(getDocs(qLower), QUERY_TIMEOUT_MS, "Roster fallback query timed out");
-      if (!snapLower.empty) {
-        return snapLower.docs[0].data() || {};
-      }
-
-      return null;
+    async function fetchSheetRoster() {
+      const csvUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(SHEET_ID)}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(SHEET_TAB)}`;
+      const csvText = await fetchWithTimeout(csvUrl);
+      return parseCsvRows(csvText);
     }
 
     async function verifyAndRoute(user) {
@@ -86,7 +114,7 @@
         try {
           statusMsg.textContent = "Checking university roster...";
           const email = (user.email || "").trim().toLowerCase();
-          console.log("AUTH_EMAIL:", email, "UID:", user.uid);
+          console.log("AUTH_EMAIL:", email);
 
           if (!email) {
             sessionStorage.clear();
@@ -95,33 +123,32 @@
             return;
           }
 
-          const roster = await findRosterRecord(email);
-          console.log("ROSTER_RESULT:", roster);
+          const rows = await fetchSheetRoster();
+          console.log("ROSTER_ROWS_COUNT:", rows.length);
 
-          if (!roster) {
+          const matched = rows.find(
+            (row) => String(row.email || "").trim().toLowerCase() === email
+          );
+          console.log("ROSTER_MATCH:", matched || null);
+
+          if (!matched) {
             sessionStorage.clear();
             lastVerifiedUid = null;
             await signOut(auth);
-            statusMsg.textContent = `User not found (${email}). Contact HOD or sync ${ROSTER_COLLECTION}.`;
+            statusMsg.textContent = `User not found (${email}). Contact your concerned HOD.`;
             return;
           }
 
           lastVerifiedUid = user.uid;
-          sessionStorage.setItem("campus_role", String(roster.role || "student"));
-          sessionStorage.setItem("campus_reg", String(roster.regNo || ""));
+          sessionStorage.setItem("campus_role", String(matched.role || "student"));
+          sessionStorage.setItem("campus_reg", String(matched.regNo || ""));
+          sessionStorage.setItem("campus_name", String(matched.name || user.displayName || ""));
+          sessionStorage.setItem("campus_dept", String(matched.department || ""));
           sessionStorage.setItem("campus_email", email);
-          sessionStorage.setItem("campus_name", String(roster.name || user.displayName || ""));
           window.location.replace("./app.html");
         } catch (err) {
           console.error("ROSTER_DEBUG:", err, auth.currentUser?.email);
-          const code = err?.code || "firestore";
-          if (code === "permission-denied") {
-            statusMsg.textContent = "Firestore permission denied. Check Security Rules for users_roster.";
-          } else if (code === "timeout") {
-            statusMsg.textContent = "Roster check timed out. Check network or Firestore database status.";
-          } else {
-            statusMsg.textContent = `Verification error (${code}). Check console.`;
-          }
+          statusMsg.textContent = "Could not read Google Sheet. Check Public access & SHEET_ID.";
         } finally {
           setBusy(false);
           activeVerifyPromise = null;
