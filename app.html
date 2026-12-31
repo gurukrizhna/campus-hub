@@ -5,221 +5,668 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Campus-Hub</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { background: #020617; color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; }
+    .nav-pill { backdrop-filter: blur(14px); background: rgba(15, 23, 42, 0.88); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
 </head>
-<body class="min-h-screen bg-slate-950 text-slate-100">
-  <div class="min-h-screen flex flex-col md:flex-row max-w-7xl mx-auto">
+<body class="min-h-screen flex flex-col md:flex-row">
 
-    <!-- PC Floating Left Sidebar -->
-    <aside id="desktopNav" class="hidden md:flex md:w-64 md:flex-col md:p-4 md:sticky md:top-0 md:h-screen">
-      <div class="flex-1 rounded-3xl border border-slate-800 bg-slate-900/90 p-4 flex flex-col gap-2">
-        <div class="px-3 py-2 font-bold text-lg">Campus-Hub</div>
-        <nav id="sidebarLinks" class="flex flex-col gap-1 mt-2"></nav>
+  <!-- PC Left Floating Sidebar -->
+  <aside class="hidden md:flex md:flex-col md:w-64 md:fixed md:inset-y-4 md:left-4 nav-pill border border-slate-800 rounded-3xl p-4 justify-between shadow-2xl z-30">
+    <div>
+      <div class="px-3 py-2 mb-6">
+        <h1 class="text-xl font-bold tracking-tight text-white">Campus-Hub</h1>
+        <p id="sideRoleBadge" class="text-xs text-indigo-400 font-medium mt-0.5 uppercase tracking-wider">Loading...</p>
       </div>
-    </aside>
-
-    <!-- Main Content -->
-    <div class="flex-1 flex flex-col pb-24 md:pb-6">
-      <header class="sticky top-0 z-20 flex items-center justify-between px-4 py-3 bg-slate-950/90 backdrop-blur border-b border-slate-900">
-        <div>
-          <p id="greeting" class="font-semibold text-base">Hi, Student</p>
-          <p id="metaInfo" class="text-xs text-slate-400"></p>
-        </div>
-        <button id="notifBtn" class="relative rounded-full border border-slate-700 p-2.5 hover:bg-slate-800" aria-label="Notifications">
-          🔔
-          <span id="notifBadge" class="hidden absolute -top-1 -right-1 h-4 min-w-4 px-1 rounded-full bg-rose-500 text-[10px] font-bold flex items-center justify-center">0</span>
-        </button>
-      </header>
-
-      <main id="viewContainer" class="flex-1 p-4 space-y-4"></main>
-
-      <footer class="text-center text-xs text-slate-400 px-4 py-4">
-        Developed by <span class="font-semibold text-slate-200">N.GURUKRISHNA</span> ·
-        <a href="https://instagram.com/gurukrizhna" target="_blank" rel="noopener noreferrer"
-           class="text-indigo-400 underline">@gurukrizhna</a>
-      </footer>
+      <nav id="desktopNav" class="space-y-1.5"></nav>
     </div>
+    <div class="border-t border-slate-800 pt-4 px-2 text-xs text-slate-400">
+      <p>Developed by <span class="font-semibold text-slate-200">N.GURUKRISHNA</span></p>
+      <a href="https://instagram.com/gurukrizhna" target="_blank" rel="noopener noreferrer" class="text-indigo-400 underline">@gurukrizhna</a>
+    </div>
+  </aside>
+
+  <!-- Main Content Area -->
+  <div class="flex-1 md:ml-72 pb-28 md:pb-8 min-h-screen flex flex-col">
+
+    <!-- Top Header -->
+    <header class="sticky top-0 z-20 bg-slate-950/85 backdrop-blur border-b border-slate-800/80 px-4 md:px-8 py-3.5 flex items-center justify-between">
+      <div>
+        <h2 id="headerTitle" class="text-lg font-bold text-white">Home</h2>
+        <p id="headerSub" class="text-xs text-slate-400">University Super-App</p>
+      </div>
+
+      <!-- Notification Bell -->
+      <div class="relative">
+        <button id="notifBtn" type="button" class="relative p-2.5 rounded-2xl bg-slate-900 border border-slate-800 hover:bg-slate-800 transition">
+          <svg class="w-5 h-5 text-slate-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.4-1.4A2 2 0 0118 14.2V11a6 6 0 10-12 0v3.2c0 .5-.2 1-.6 1.4L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
+          </svg>
+          <span id="notifBadge" class="hidden absolute -top-1 -right-1 bg-rose-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full">0</span>
+        </button>
+
+        <!-- Notification Dropdown -->
+        <div id="notifPanel" class="hidden absolute right-0 mt-2 w-80 max-h-96 overflow-y-auto bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl p-4 z-50">
+          <div class="flex items-center justify-between mb-3">
+            <span class="font-semibold text-sm">Notifications</span>
+            <button id="closeNotifBtn" class="text-xs text-slate-400 hover:text-white">Close</button>
+          </div>
+          <div id="notifList" class="space-y-2 text-xs text-slate-300">
+            <p class="text-slate-500">No new notifications.</p>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Tab Sections -->
+    <main class="flex-1 px-4 md:px-8 py-6 max-w-5xl w-full mx-auto space-y-6">
+
+      <!-- HOME TAB -->
+      <section id="tab-home" class="tab-view hidden space-y-6">
+        <div class="rounded-3xl bg-gradient-to-br from-indigo-600/20 via-slate-900 to-slate-900 border border-indigo-500/30 p-6">
+          <p class="text-xs text-indigo-300 font-semibold uppercase tracking-wider">Welcome</p>
+          <h3 id="homeGreeting" class="text-2xl md:text-3xl font-bold mt-1">Hi, Student</h3>
+          <p id="homeMeta" class="text-sm text-slate-400 mt-1">@regno · Department</p>
+        </div>
+
+        <div class="grid md:grid-cols-2 gap-4">
+          <div class="rounded-3xl bg-slate-900 border border-slate-800 p-5">
+            <h4 class="font-semibold text-sm text-slate-200 mb-3">Upcoming Events</h4>
+            <div id="homeEvents" class="space-y-2.5 text-sm text-slate-300">
+              <div class="p-3 rounded-2xl bg-slate-950 border border-slate-800">
+                <p class="font-medium">Department Tech Seminar</p>
+                <p class="text-xs text-slate-400 mt-0.5">Next week · Main Auditorium</p>
+              </div>
+              <div class="p-3 rounded-2xl bg-slate-950 border border-slate-800">
+                <p class="font-medium">Annual Sports Meet</p>
+                <p class="text-xs text-slate-400 mt-0.5">Coming soon · University Ground</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="rounded-3xl bg-slate-900 border border-slate-800 p-5">
+            <h4 class="font-semibold text-sm text-slate-200 mb-3">Class Timetable</h4>
+            <div id="homeTimetable" class="space-y-2 text-xs text-slate-300">
+              <div class="flex justify-between p-2.5 rounded-xl bg-slate-950 border border-slate-800"><span>09:30 AM</span><span class="font-medium">Core Paper I</span></div>
+              <div class="flex justify-between p-2.5 rounded-xl bg-slate-950 border border-slate-800"><span>11:00 AM</span><span class="font-medium">Lab Session</span></div>
+              <div class="flex justify-between p-2.5 rounded-xl bg-slate-950 border border-slate-800"><span>02:00 PM</span><span class="font-medium">Elective / Seminar</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- MESSAGE TAB -->
+      <section id="tab-message" class="tab-view hidden space-y-5">
+        <!-- Priority Broadcasts -->
+        <div class="rounded-3xl bg-slate-900 border border-amber-500/30 p-5">
+          <div class="flex items-center justify-between mb-3">
+            <h4 class="font-semibold text-sm text-amber-300">Pinned Priority Announcements</h4>
+            <span class="text-[11px] text-slate-400">Registrar &gt; HOD &gt; Staff</span>
+          </div>
+          <div id="priorityList" class="space-y-2 text-sm text-slate-300">
+            <p class="text-xs text-slate-500">No priority announcements.</p>
+          </div>
+          <!-- Staff/HOD/Registrar compose priority -->
+          <div id="priorityComposer" class="hidden mt-4 pt-4 border-t border-slate-800 space-y-2">
+            <input id="prioTitle" type="text" placeholder="Announcement title" class="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm" />
+            <textarea id="prioBody" rows="2" placeholder="Message body..." class="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm"></textarea>
+            <button id="sendPrioBtn" type="button" class="rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs px-4 py-2">Post Priority Broadcast</button>
+          </div>
+        </div>
+
+        <!-- Chat Request by Register Number -->
+        <div class="rounded-3xl bg-slate-900 border border-slate-800 p-5 space-y-3">
+          <h4 class="font-semibold text-sm">Send Message Request</h4>
+          <p class="text-xs text-slate-400">Other dept: max 10 requests/day · Same dept: unlimited · Reject cooldown: 30 days.</p>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input id="reqTargetReg" type="text" placeholder="Target Register No (e.g. 2026557015)" class="flex-1 rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm uppercase" />
+            <input id="reqTargetDept" type="text" placeholder="Target Dept (optional)" class="sm:w-44 rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm" />
+            <button id="sendReqBtn" type="button" class="rounded-xl bg-indigo-600 hover:bg-indigo-500 px-4 py-2 text-sm font-semibold">Send Request</button>
+          </div>
+          <p id="reqStatus" class="text-xs text-amber-300"></p>
+        </div>
+
+        <!-- Mode Switch: Chat vs Raise Complaint -->
+        <div class="flex gap-2">
+          <button id="modeChatBtn" class="px-4 py-2 rounded-2xl text-xs font-semibold bg-indigo-600 text-white">Normal Chat</button>
+          <button id="modeComplaintBtn" class="px-4 py-2 rounded-2xl text-xs font-semibold bg-slate-900 border border-slate-800 text-slate-300">Raise Complaint</button>
+        </div>
+
+        <!-- Normal Chat Box -->
+        <div id="chatBoxWrap" class="rounded-3xl bg-slate-900 border border-slate-800 p-5 flex flex-col h-[28rem]">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+            <div>
+              <p class="text-sm font-semibold" id="activeRoomLabel">Room: general</p>
+              <p class="text-[11px] text-slate-400">Vulgar filter active (English, Tamil, Thanglish)</p>
+            </div>
+            <input id="roomIdInput" type="text" value="general" class="w-32 rounded-xl bg-slate-950 border border-slate-800 px-2.5 py-1 text-xs" title="Change Room ID" />
+          </div>
+
+          <div id="chatMessages" class="flex-1 overflow-y-auto py-4 space-y-2.5"></div>
+
+          <p id="vulgarWarning" class="hidden text-xs text-rose-400 mb-2 font-medium"></p>
+
+          <form id="chatForm" class="flex gap-2 pt-2 border-t border-slate-800">
+            <input id="chatInput" type="text" placeholder="Type a message..." class="flex-1 rounded-2xl bg-slate-950 border border-slate-800 px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500" />
+            <button type="submit" class="rounded-2xl bg-indigo-600 hover:bg-indigo-500 px-5 py-2.5 text-sm font-semibold">Send</button>
+          </form>
+        </div>
+
+        <!-- Raise Complaint Form -->
+        <div id="complaintBoxWrap" class="hidden rounded-3xl bg-slate-900 border border-rose-500/30 p-5 space-y-3">
+          <h4 class="font-semibold text-sm text-rose-300">Raise a Complaint</h4>
+          <div class="grid sm:grid-cols-2 gap-3">
+            <select id="compToRole" class="rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm">
+              <option value="staff">To: Staff</option>
+              <option value="hod">To: HOD</option>
+              <option value="registrar">To: Registrar</option>
+            </select>
+            <select id="compCategory" class="rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm"></select>
+          </div>
+          <input id="compSubject" type="text" placeholder="Complaint Subject" class="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm" />
+          <textarea id="compDetails" rows="4" placeholder="Describe the issue clearly..." class="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm"></textarea>
+          <input id="compAttach" type="url" placeholder="Attachment link (optional image/video URL)" class="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm" />
+          <button id="submitCompBtn" type="button" class="rounded-xl bg-rose-600 hover:bg-rose-500 px-5 py-2.5 text-sm font-semibold">Submit Complaint</button>
+          <p id="compStatus" class="text-xs text-emerald-400"></p>
+        </div>
+      </section>
+
+      <!-- SHOP TAB -->
+      <section id="tab-shop" class="tab-view hidden space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 class="text-xl font-bold">Student Marketplace</h3>
+            <p class="text-xs text-slate-400">2-level verified shops (Staff → HOD). Mobile numbers strictly hidden.</p>
+          </div>
+          <button id="openApplyShopBtn" type="button" class="rounded-2xl bg-indigo-600 hover:bg-indigo-500 px-4 py-2 text-xs font-semibold">Apply / Manage My Shop</button>
+        </div>
+
+        <!-- Search & Filter -->
+        <div class="grid sm:grid-cols-3 gap-2">
+          <input id="shopSearch" type="text" placeholder="Search shop or product..." class="rounded-2xl bg-slate-900 border border-slate-800 px-4 py-2 text-sm" />
+          <input id="shopDeptFilter" type="text" placeholder="Filter Department (e.g. AI & DS)" class="rounded-2xl bg-slate-900 border border-slate-800 px-4 py-2 text-sm" />
+          <select id="shopYearFilter" class="rounded-2xl bg-slate-900 border border-slate-800 px-4 py-2 text-sm">
+            <option value="">All Years</option>
+            <option value="1">1st Year</option>
+            <option value="2">2nd Year</option>
+            <option value="3">3rd Year</option>
+          </select>
+        </div>
+
+        <!-- Shop Grid -->
+        <div id="shopGrid" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+
+        <!-- Apply Shop Modal -->
+        <div id="applyShopPanel" class="hidden rounded-3xl bg-slate-900 border border-indigo-500/40 p-5 space-y-3">
+          <div class="flex justify-between items-center">
+            <h4 class="font-semibold text-sm">Apply for New Shop</h4>
+            <button id="closeApplyShopBtn" class="text-xs text-slate-400">Close</button>
+          </div>
+          <input id="shName" type="text" placeholder="Shop Name" class="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm" />
+          <input id="shProducts" type="text" placeholder="Products / Services" class="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm" />
+          <textarea id="shDesc" rows="2" placeholder="Short description" class="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm"></textarea>
+          <input id="shWebsite" type="url" placeholder="Website / Instagram (optional)" class="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm" />
+          <input id="shStaffReg" type="text" placeholder="Assign Staff Register No for review" class="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm uppercase" />
+          <button id="submitShopBtn" type="button" class="rounded-xl bg-indigo-600 hover:bg-indigo-500 px-5 py-2 text-xs font-semibold">Submit Shop Request</button>
+          <p id="shopApplyStatus" class="text-xs text-emerald-400"></p>
+        </div>
+      </section>
+
+      <!-- JOB TAB -->
+      <section id="tab-job" class="tab-view hidden space-y-5">
+        <div class="rounded-3xl bg-slate-900 border border-slate-800 p-5">
+          <h3 class="text-xl font-bold">Jobs & Placements</h3>
+          <p class="text-xs text-slate-400 mt-1">Company job letters require HOD approval before listing.</p>
+          <div id="companyNotice" class="hidden mt-3 p-3 rounded-2xl bg-indigo-600/15 border border-indigo-500/30 text-xs text-indigo-200">
+            Company Mode: You can send job requirement letters to the HOD and view interested students' public portfolios.
+          </div>
+        </div>
+        <div id="jobList" class="grid sm:grid-cols-2 gap-4">
+          <div class="rounded-3xl bg-slate-900 border border-slate-800 p-5">
+            <span class="text-[10px] uppercase font-bold text-emerald-400">Sample Opening</span>
+            <h4 class="font-semibold mt-1">AI & Data Science Intern</h4>
+            <p class="text-xs text-slate-400 mt-1">Share your public portfolio link to apply.</p>
+            <button class="mt-4 rounded-xl bg-indigo-600/20 text-indigo-300 border border-indigo-500/30 px-4 py-1.5 text-xs font-semibold">Apply via Portfolio</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ACCOUNT TAB -->
+      <section id="tab-account" class="tab-view hidden space-y-5">
+        <div class="rounded-3xl bg-slate-900 border border-slate-800 p-6 space-y-3">
+          <h3 class="text-xl font-bold">Account Profile</h3>
+          <p class="text-xs text-slate-400">University details are read-only. Contact Staff/HOD for corrections.</p>
+          <div id="accountDetails" class="grid sm:grid-cols-2 gap-3 pt-2 text-sm"></div>
+        </div>
+
+        <!-- Public Profile Toggle -->
+        <div class="rounded-3xl bg-slate-900 border border-slate-800 p-6 flex items-center justify-between gap-4">
+          <div>
+            <h4 class="font-semibold text-sm">Public Portfolio Profile</h4>
+            <p class="text-xs text-slate-400 mt-0.5">Default OFF. When ON, companies & students see non-sensitive details only (mobile strictly hidden).</p>
+          </div>
+          <label class="inline-flex items-center cursor-pointer">
+            <input id="publicProfileToggle" type="checkbox" class="sr-only peer" />
+            <div class="w-11 h-6 bg-slate-700 rounded-full peer peer-checked:bg-indigo-600 after:content-[''] after:block after:w-5 after:h-5 after:bg-white after:rounded-full after:m-0.5 peer-checked:after:translate-x-5 transition-all"></div>
+          </label>
+        </div>
+
+        <!-- Role Escalation Buttons -->
+        <div class="flex flex-wrap gap-3">
+          <button id="crSwitchBtn" class="hidden rounded-2xl bg-amber-500/20 border border-amber-500/40 text-amber-300 px-5 py-2.5 text-xs font-semibold">Change to Class Representative</button>
+          <button id="adminSwitchBtn" class="hidden rounded-2xl bg-rose-500/20 border border-rose-500/40 text-rose-300 px-5 py-2.5 text-xs font-semibold">Change to Admin</button>
+          <button id="logoutBtn" class="rounded-2xl bg-slate-800 hover:bg-slate-700 px-5 py-2.5 text-xs font-semibold">Sign Out</button>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Mobile Footer Credit -->
+    <footer class="md:hidden text-center text-[11px] text-slate-500 pb-4">
+      Developed by <span class="text-slate-300 font-semibold">N.GURUKRISHNA</span> ·
+      <a href="https://instagram.com/gurukrizhna" target="_blank" rel="noopener noreferrer" class="text-indigo-400 underline">@gurukrizhna</a>
+    </footer>
   </div>
 
-  <!-- Mobile Floating Rounded Bottom Nav -->
-  <nav id="mobileNav" class="md:hidden fixed bottom-3 left-3 right-3 z-30 rounded-full border border-slate-700/90 bg-slate-900/95 backdrop-blur px-2 py-1.5 shadow-2xl flex items-center justify-around"></nav>
+  <!-- Mobile Bottom Floating Pill Navigation -->
+  <nav id="mobileNav" class="md:hidden fixed bottom-4 inset-x-4 nav-pill border border-slate-700/80 rounded-full px-3 py-2 flex items-center justify-around shadow-2xl z-40"></nav>
 
   <script type="module">
     import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-    import { doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-    import { auth, db } from "./js/firebase-config.js";
+    import { auth } from "./js/firebase-config.js";
+    import { ROLE_TABS, canAccessTab } from "./js/security.js";
+    import { requestRegistrarToAdmin } from "./js/governance.js";
+    import {
+      applyForShop,
+      staffReviewShop,
+      hodReviewShop,
+      removeShop,
+      subscribeShops,
+      filterShops
+    } from "./js/shop.js";
+    import {
+      COMPLAINT_CATEGORIES,
+      sendChatRequest,
+      respondToChatRequest,
+      subscribeIncomingRequests,
+      subscribeRoom,
+      sendMessage,
+      sendPriorityMessage,
+      markPriorityRead,
+      subscribePriorityMessages,
+      raiseComplaint
+    } from "./js/message.js";
 
-    const ALL_TABS = [
-      { id: "home", label: "Home", icon: "🏠" },
-      { id: "messages", label: "Messages", icon: "💬" },
-      { id: "shop", label: "Shop", icon: "🛍️" },
-      { id: "jobs", label: "Jobs", icon: "💼" },
-      { id: "account", label: "Account", icon: "👤" }
-    ];
+    const profile = JSON.parse(sessionStorage.getItem("campus_profile") || "null");
+    if (!profile) {
+      window.location.replace("./index.html");
+    }
 
-    const viewContainer = document.getElementById("viewContainer");
-    const sidebarLinks = document.getElementById("sidebarLinks");
+    // Auth guard
+    onAuthStateChanged(auth, (user) => {
+      if (!user) {
+        sessionStorage.removeItem("campus_profile");
+        window.location.replace("./index.html");
+      }
+    });
+
+    const effectiveRole = String(profile?.role || "student").toLowerCase();
+    const allowedTabs = ROLE_TABS[effectiveRole] || ["home", "message", "shop", "job", "account"];
+
+    const TAB_META = {
+      home: { label: "Home", icon: "M3 12l9-9 9 9M5 10v10h14V10" },
+      message: { label: "Message", icon: "M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" },
+      shop: { label: "Shop", icon: "M3 7h18l-2 13H5L3 7zm5 0V5a4 4 0 018 0v2" },
+      job: { label: "Job", icon: "M10 6h4m-7 4h10a2 2 0 012 2v7a2 2 0 01-2 2H7a2 2 0 01-2-2v-7a2 2 0 012-2z" },
+      account: { label: "Account", icon: "M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2m8-10a4 4 0 100-8 4 4 0 000 8z" }
+    };
+
+    // Build Navigation (Desktop + Mobile)
+    const desktopNav = document.getElementById("desktopNav");
     const mobileNav = document.getElementById("mobileNav");
-    const greeting = document.getElementById("greeting");
-    const metaInfo = document.getElementById("metaInfo");
-    const notifBtn = document.getElementById("notifBtn");
-    const notifBadge = document.getElementById("notifBadge");
 
-    let currentProfile = null;
-    let activeTabId = "home";
-
-    function safeText(el, text) {
-      if (el) el.textContent = String(text ?? "");
-    }
-
-    function escapeHtml(value) {
-      return String(value ?? "")
-        .replaceAll("&", "&amp;")
-        .replaceAll("<", "&lt;")
-        .replaceAll(">", "&gt;")
-        .replaceAll('"', "&quot;")
-        .replaceAll("'", "&#39;");
-    }
-
-    function tabsForRole(role) {
-      if (role === "company") return ALL_TABS.filter(t => t.id === "jobs");
-      return ALL_TABS;
-    }
-
-    function syncActiveNav() {
-      document.querySelectorAll("[data-tab-btn]").forEach(btn => {
-        const isActive = btn.dataset.tabId === activeTabId;
-        btn.classList.toggle("bg-slate-800", isActive);
-        btn.classList.toggle("text-white", isActive);
-      });
-    }
-
-    function renderTab(tabId, profile) {
-      activeTabId = tabId;
-      syncActiveNav();
-
-      const role = profile.role || "student";
-      if (role === "company" && tabId !== "jobs") {
-        viewContainer.innerHTML = `<div class="rounded-2xl border border-rose-800 bg-rose-950/40 p-4 text-sm">403 Access Denied: Company accounts only have Jobs access.</div>`;
-        return;
-      }
-
-      if (tabId === "home") {
-        viewContainer.innerHTML = `
-          <section class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
-            <h2 class="font-semibold">Upcoming Events (${escapeHtml(profile.department || "All")})</h2>
-            <p class="text-sm text-slate-400 mt-1">Department & university events will sync from Firestore.</p>
-          </section>
-          <section class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
-            <h2 class="font-semibold">Class Timetable</h2>
-            <p class="text-sm text-slate-400 mt-1">Timetable view ready for ${escapeHtml(role.toUpperCase())}.</p>
-          </section>`;
-      } else if (tabId === "messages") {
-        viewContainer.innerHTML = `
-          <section class="rounded-2xl border border-slate-800 bg-slate-900 p-4 space-y-3">
-            <h2 class="font-semibold">Messages & Requests</h2>
-            <input id="regSearch" placeholder="Search by Register Number (e.g. @5123147006)"
-              class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm" />
-            <button id="sendReqBtn" class="rounded-xl bg-indigo-600 hover:bg-indigo-500 px-4 py-2 text-sm font-medium">Send Request</button>
-            <p id="reqStatus" class="text-xs text-slate-400">Cross-dept limit: 10/day · Rejected cooldown: 1 month · Profanity check active.</p>
-          </section>`;
-        document.getElementById("sendReqBtn")?.addEventListener("click", () => {
-          const target = document.getElementById("regSearch")?.value.trim();
-          const status = document.getElementById("reqStatus");
-          safeText(status, target ? `Request queued for ${target} (connect Firestore rules/handler next).` : "Enter a Register Number first.");
-        });
-      } else if (tabId === "shop") {
-        viewContainer.innerHTML = `
-          <section class="rounded-2xl border border-slate-800 bg-slate-900 p-4 space-y-3">
-            <div class="flex items-center justify-between gap-2">
-              <h2 class="font-semibold">Student Talent & Business Showcase</h2>
-              ${profile.hasApprovedStore ? `<button id="manageStoreBtn" class="rounded-xl border border-indigo-500 px-3 py-1.5 text-xs">Manage My Store</button>` : ""}
-            </div>
-            <p class="text-xs text-slate-400">No prices/checkout. Editors, developers, dancers, creators & ventures (2-step Staff → HOD approval).</p>
-          </section>`;
-        document.getElementById("manageStoreBtn")?.addEventListener("click", () => {
-          alert("Store management module coming soon.");
-        });
-      } else if (tabId === "jobs") {
-        viewContainer.innerHTML = `
-          <section class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
-            <h2 class="font-semibold">HOD-Approved Job Openings</h2>
-            <p class="text-sm text-slate-400 mt-1">Apply using your portfolio link.</p>
-          </section>`;
-      } else {
-        viewContainer.innerHTML = `
-          <section class="rounded-2xl border border-slate-800 bg-slate-900 p-4 space-y-2">
-            <h2 class="font-semibold">Account (Read-Only Identity)</h2>
-            <p class="text-sm text-slate-300">Handle: @${escapeHtml(profile.regNo || "")}</p>
-            <p class="text-sm text-slate-300">Role: ${escapeHtml(role)}</p>
-            <button id="logoutBtn" class="mt-3 rounded-xl bg-slate-800 hover:bg-slate-700 px-4 py-2 text-sm">Sign Out</button>
-          </section>`;
-        document.getElementById("logoutBtn")?.addEventListener("click", () => signOut(auth));
-      }
-    }
-
-    function buildNav(profile) {
-      const allowed = tabsForRole(profile.role);
-      sidebarLinks.innerHTML = "";
+    function renderNav(activeTab) {
+      desktopNav.innerHTML = "";
       mobileNav.innerHTML = "";
+      allowedTabs.forEach((tab) => {
+        const meta = TAB_META[tab];
+        const isActive = tab === activeTab;
 
-      allowed.forEach((tab) => {
-        const sBtn = document.createElement("button");
-        sBtn.dataset.tabBtn = "1";
-        sBtn.dataset.tabId = tab.id;
-        sBtn.className = "flex items-center gap-2 rounded-2xl px-3 py-2 text-sm hover:bg-slate-800 transition text-left";
-        sBtn.textContent = `${tab.icon} ${tab.label}`;
-        sBtn.onclick = () => renderTab(tab.id, currentProfile);
-        sidebarLinks.appendChild(sBtn);
+        const dBtn = document.createElement("button");
+        dBtn.className = `w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-sm font-medium transition ${
+          isActive ? "bg-indigo-600 text-white" : "text-slate-300 hover:bg-slate-800"
+        }`;
+        dBtn.innerHTML = `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="${meta.icon}"/></svg><span>${meta.label}</span>`;
+        dBtn.onclick = () => switchTab(tab);
+        desktopNav.appendChild(dBtn);
 
         const mBtn = document.createElement("button");
-        mBtn.dataset.tabBtn = "1";
-        mBtn.dataset.tabId = tab.id;
-        mBtn.className = "flex flex-col items-center justify-center rounded-full px-3 py-1.5 text-[11px] hover:bg-slate-800";
-        mBtn.innerHTML = `<span>${tab.icon}</span><span>${tab.label}</span>`;
-        mBtn.onclick = () => renderTab(tab.id, currentProfile);
+        mBtn.className = `flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-full text-[10px] font-medium transition ${
+          isActive ? "bg-indigo-600 text-white" : "text-slate-400"
+        }`;
+        mBtn.innerHTML = `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="${meta.icon}"/></svg><span>${meta.label}</span>`;
+        mBtn.onclick = () => switchTab(tab);
         mobileNav.appendChild(mBtn);
       });
-
-      if (allowed.length) {
-        renderTab(allowed[0].id, profile);
-      }
     }
 
-    notifBtn?.addEventListener("click", () => {
-      notifBadge?.classList.add("hidden");
-      viewContainer.insertAdjacentHTML(
-        "afterbegin",
-        `<div id="notifBanner" class="rounded-2xl border border-indigo-800 bg-indigo-950/50 p-3 text-xs flex items-center justify-between">
-          <span>No new notifications right now.</span>
-          <button id="closeNotif" class="text-slate-300 hover:text-white ml-3">✕</button>
-        </div>`
-      );
-      document.getElementById("closeNotif")?.addEventListener("click", () => {
-        document.getElementById("notifBanner")?.remove();
+    function switchTab(tab) {
+      const target = canAccessTab(effectiveRole, tab) ? tab : allowedTabs[0];
+      document.querySelectorAll(".tab-view").forEach((el) => el.classList.add("hidden"));
+      const view = document.getElementById(`tab-${target}`);
+      if (view) view.classList.remove("hidden");
+      document.getElementById("headerTitle").textContent = TAB_META[target].label;
+      window.location.hash = target;
+      renderNav(target);
+    }
+
+    // Hydrate Profile
+    document.getElementById("sideRoleBadge").textContent = effectiveRole;
+    document.getElementById("homeGreeting").textContent = `Hi, ${profile.name}`;
+    document.getElementById("homeMeta").textContent = `@${profile.regNo || "user"} · ${profile.department || "University"} · Year ${profile.year || "-"}`;
+    document.getElementById("headerSub").textContent = `@${profile.regNo || "user"} (${effectiveRole.toUpperCase()})`;
+
+    document.getElementById("accountDetails").innerHTML = [
+      ["Name", profile.name],
+      ["User ID", `@${profile.regNo || "-"}`],
+      ["Email", profile.email],
+      ["Role", effectiveRole.toUpperCase()],
+      ["Department", profile.department || "-"],
+      ["Year", profile.year || "-"]
+    ].map(([k, v]) => `
+      <div class="p-3 rounded-2xl bg-slate-950 border border-slate-800">
+        <p class="text-[11px] text-slate-400">${k}</p>
+        <p class="font-medium text-slate-100 mt-0.5 break-all">${v}</p>
+      </div>
+    `).join("");
+
+    if (effectiveRole === "company") document.getElementById("companyNotice").classList.remove("hidden");
+    if (effectiveRole === "cr") document.getElementById("crSwitchBtn").classList.remove("hidden");
+    if (effectiveRole === "registrar") document.getElementById("adminSwitchBtn").classList.remove("hidden");
+    if (["staff", "hod", "registrar", "admin"].includes(effectiveRole)) {
+      document.getElementById("priorityComposer").classList.remove("hidden");
+    }
+
+    document.getElementById("adminSwitchBtn").onclick = () => {
+      requestRegistrarToAdmin(profile);
+      alert("Admin elevation enabled for this session.");
+    };
+    document.getElementById("logoutBtn").onclick = async () => {
+      sessionStorage.removeItem("campus_profile");
+      await signOut(auth);
+      window.location.replace("./index.html");
+    };
+
+    // Notifications Drawer
+    const notifPanel = document.getElementById("notifPanel");
+    document.getElementById("notifBtn").onclick = () => notifPanel.classList.toggle("hidden");
+    document.getElementById("closeNotifBtn").onclick = () => notifPanel.classList.add("hidden");
+
+    if (profile.regNo) {
+      subscribeIncomingRequests(profile.regNo, (reqs) => {
+        const badge = document.getElementById("notifBadge");
+        const list = document.getElementById("notifList");
+        if (reqs.length === 0) {
+          badge.classList.add("hidden");
+          list.innerHTML = `<p class="text-slate-500">No new notifications.</p>`;
+          return;
+        }
+        badge.textContent = reqs.length;
+        badge.classList.remove("hidden");
+        list.innerHTML = "";
+        reqs.forEach((r) => {
+          const card = document.createElement("div");
+          card.className = "p-3 rounded-2xl bg-slate-950 border border-slate-800 space-y-2";
+          card.innerHTML = `
+            <p class="font-semibold text-white">${r.from.name} (@${r.from.regNo})</p>
+            <p class="text-[11px] text-slate-400">${r.from.department} · Year ${r.from.year}</p>
+            <div class="flex gap-2">
+              <button class="accept-btn px-3 py-1 rounded-lg bg-emerald-600 text-white font-semibold">Accept</button>
+              <button class="reject-btn px-3 py-1 rounded-lg bg-rose-600/20 text-rose-300 border border-rose-500/30 font-semibold">Reject</button>
+            </div>
+          `;
+          card.querySelector(".accept-btn").onclick = async () => {
+            const res = await respondToChatRequest(profile, r.id, r.from.regNo, "accept");
+            if (res.roomId) {
+              document.getElementById("roomIdInput").value = res.roomId;
+              connectRoom(res.roomId);
+              switchTab("message");
+            }
+          };
+          card.querySelector(".reject-btn").onclick = () => respondToChatRequest(profile, r.id, r.from.regNo, "reject");
+          list.appendChild(card);
+        });
+      });
+    }
+
+    // Message Tab Wiring
+    const compCatSelect = document.getElementById("compCategory");
+    compCatSelect.innerHTML = COMPLAINT_CATEGORIES.map((c) => `<option value="${c}">${c}</option>`).join("");
+
+    document.getElementById("modeChatBtn").onclick = () => {
+      document.getElementById("chatBoxWrap").classList.remove("hidden");
+      document.getElementById("complaintBoxWrap").classList.add("hidden");
+    };
+    document.getElementById("modeComplaintBtn").onclick = () => {
+      document.getElementById("chatBoxWrap").classList.add("hidden");
+      document.getElementById("complaintBoxWrap").classList.remove("hidden");
+    };
+
+    document.getElementById("sendReqBtn").onclick = async () => {
+      const targetReg = document.getElementById("reqTargetReg").value.trim().toUpperCase();
+      const targetDept = document.getElementById("reqTargetDept").value.trim() || profile.department;
+      const status = document.getElementById("reqStatus");
+      try {
+        await sendChatRequest(profile, { regNo: targetReg, department: targetDept });
+        status.textContent = "Request sent!";
+      } catch (err) {
+        status.textContent = err.message;
+      }
+    };
+
+    document.getElementById("sendPrioBtn").onclick = async () => {
+      const title = document.getElementById("prioTitle").value.trim();
+      const body = document.getElementById("prioBody").value.trim();
+      if (!title || !body) return;
+      const res = await sendPriorityMessage(profile, { title, body, targetScope: "all" });
+      if (res.ok) {
+        document.getElementById("prioTitle").value = "";
+        document.getElementById("prioBody").value = "";
+      }
+    };
+
+    subscribePriorityMessages(profile, (msgs) => {
+      const el = document.getElementById("priorityList");
+      if (!msgs.length) {
+        el.innerHTML = `<p class="text-xs text-slate-500">No priority announcements.</p>`;
+        return;
+      }
+      el.innerHTML = "";
+      msgs.slice(0, 5).forEach((m) => {
+        const div = document.createElement("div");
+        div.className = `p-3 rounded-2xl border ${m.isRead ? "bg-slate-950 border-slate-800 opacity-70" : "bg-amber-500/10 border-amber-500/40"}`;
+        div.innerHTML = `
+          <div class="flex justify-between items-start gap-2">
+            <div>
+              <p class="font-semibold text-sm">${m.title}</p>
+              <p class="text-xs text-slate-300 mt-0.5">${m.body}</p>
+              <p class="text-[10px] text-slate-400 mt-1">From: ${m.sender.name} (${m.sender.role.toUpperCase()})</p>
+            </div>
+            ${!m.isRead ? `<button class="mark-read text-[10px] px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-semibold">Mark Read</button>` : ""}
+          </div>
+        `;
+        const btn = div.querySelector(".mark-read");
+        if (btn) btn.onclick = () => markPriorityRead(m.id, profile.regNo);
+        el.appendChild(div);
       });
     });
 
-    onAuthStateChanged(auth, async (user) => {
-      if (!user) {
-        window.location.replace("./index.html");
+    let unsubChat = null;
+    const seenMsgs = new Set();
+    const chatMessages = document.getElementById("chatMessages");
+
+    function connectRoom(roomId) {
+      if (unsubChat) unsubChat();
+      seenMsgs.clear();
+      chatMessages.innerHTML = "";
+      document.getElementById("activeRoomLabel").textContent = `Room: ${roomId}`;
+      unsubChat = subscribeRoom(roomId, (msg) => {
+        if (seenMsgs.has(msg.id)) return;
+        seenMsgs.add(msg.id);
+        const mine = msg.senderRegNo === profile.regNo;
+        const row = document.createElement("div");
+        row.className = `flex ${mine ? "justify-end" : "justify-start"}`;
+        row.innerHTML = `
+          <div class="max-w-[78%] rounded-2xl px-3.5 py-2 text-sm ${mine ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-100"}">
+            <p class="text-[10px] opacity-75 mb-0.5">${msg.senderName} (${msg.role})</p>
+            <p>${msg.text}</p>
+          </div>
+        `;
+        chatMessages.appendChild(row);
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+      });
+    }
+
+    document.getElementById("roomIdInput").addEventListener("change", (e) => {
+      connectRoom(e.target.value.trim() || "general");
+    });
+
+    document.getElementById("chatForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const input = document.getElementById("chatInput");
+      const warn = document.getElementById("vulgarWarning");
+      const roomId = document.getElementById("roomIdInput").value.trim() || "general";
+      const res = await sendMessage(roomId, profile, input.value);
+      if (!res.ok) {
+        if (res.flaggedWords?.length) {
+          warn.textContent = `Blocked words found: ${res.flaggedWords.join(", ")}. Remove them to send.`;
+          warn.classList.remove("hidden");
+        }
         return;
       }
-      try {
-        const snap = await getDoc(doc(db, "users_roster", user.uid));
-        if (!snap.exists()) {
-          await signOut(auth);
-          window.location.replace("./index.html");
-          return;
-        }
-        currentProfile = snap.data();
-        safeText(greeting, `Hi, ${currentProfile.name || user.displayName || "User"}`);
-        safeText(metaInfo, `@${currentProfile.regNo || ""} · ${currentProfile.role || "student"} · ${currentProfile.department || ""}`);
-        buildNav(currentProfile);
-      } catch (err) {
-        console.error("Failed to load user profile:", err);
-        viewContainer.innerHTML = `<div class="rounded-2xl border border-rose-800 bg-rose-950/40 p-4 text-sm">Could not load profile from Firestore. Check security rules and console.</div>`;
-      }
+      warn.classList.add("hidden");
+      input.value = "";
     });
+
+    document.getElementById("submitCompBtn").onclick = async () => {
+      const status = document.getElementById("compStatus");
+      try {
+        await raiseComplaint(profile, {
+          toRole: document.getElementById("compToRole").value,
+          category: document.getElementById("compCategory").value,
+          subject: document.getElementById("compSubject").value,
+          details: document.getElementById("compDetails").value,
+          attachmentUrl: document.getElementById("compAttach").value
+        });
+        status.textContent = "Complaint submitted successfully.";
+        document.getElementById("compSubject").value = "";
+        document.getElementById("compDetails").value = "";
+      } catch (err) {
+        status.textContent = err.message;
+      }
+    };
+
+    // Shop Tab Wiring
+    let allShops = [];
+    const shopGrid = document.getElementById("shopGrid");
+
+    function renderShops() {
+      const filtered = filterShops(allShops, {
+        query: document.getElementById("shopSearch").value,
+        department: document.getElementById("shopDeptFilter").value,
+        year: document.getElementById("shopYearFilter").value
+      });
+
+      const pendingForRole = allShops.filter((s) =>
+        (["staff", "admin"].includes(effectiveRole) && s.status === "pending_staff") ||
+        (["hod", "registrar", "admin"].includes(effectiveRole) && s.status === "pending_hod")
+      );
+
+      const list = [...pendingForRole, ...filtered];
+      shopGrid.innerHTML = list.length ? "" : `<p class="text-sm text-slate-500 col-span-full">No shops found.</p>`;
+
+      list.forEach((shop) => {
+        const card = document.createElement("div");
+        card.className = "rounded-3xl bg-slate-900 border border-slate-800 p-5 space-y-2";
+        card.innerHTML = `
+          <div class="flex justify-between items-start gap-2">
+            <h4 class="font-bold text-white">${shop.shopName}</h4>
+            <span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-indigo-300 uppercase">${shop.status}</span>
+          </div>
+          <p class="text-xs text-slate-300">${shop.products}</p>
+          <p class="text-[11px] text-slate-400">Owner: ${shop.owner?.name || "-"} · ${shop.owner?.department || "-"} (Yr ${shop.owner?.year || "-"})</p>
+          <div class="flex flex-wrap gap-2 pt-2 action-area"></div>
+        `;
+        const actions = card.querySelector(".action-area");
+
+        if (["staff", "admin"].includes(effectiveRole) && shop.status === "pending_staff") {
+          const ok = document.createElement("button");
+          ok.className = "px-3 py-1 rounded-lg bg-emerald-600 text-xs font-semibold";
+          ok.textContent = "Staff Approve";
+          ok.onclick = () => staffReviewShop(shop.id, profile, "approve");
+          const no = document.createElement("button");
+          no.className = "px-3 py-1 rounded-lg bg-rose-600/20 text-rose-300 text-xs font-semibold";
+          no.textContent = "Reject";
+          no.onclick = () => {
+            const reason = prompt("Mandatory rejection reason:");
+            if (reason) staffReviewShop(shop.id, profile, "reject", reason);
+          };
+          actions.append(ok, no);
+        }
+
+        if (["hod", "registrar", "admin"].includes(effectiveRole) && shop.status === "pending_hod") {
+          const ok = document.createElement("button");
+          ok.className = "px-3 py-1 rounded-lg bg-indigo-600 text-xs font-semibold";
+          ok.textContent = "HOD Approve";
+          ok.onclick = () => hodReviewShop(shop.id, profile, "approve");
+          actions.append(ok);
+        }
+
+        if (["hod", "registrar", "admin"].includes(effectiveRole) && shop.status === "approved") {
+          const del = document.createElement("button");
+          del.className = "px-3 py-1 rounded-lg bg-rose-600/20 text-rose-300 text-xs font-semibold";
+          del.textContent = "Remove Shop";
+          del.onclick = () => removeShop(shop.id, profile);
+          actions.append(del);
+        }
+
+        shopGrid.appendChild(card);
+      });
+    }
+
+    subscribeShops((shops) => { allShops = shops; renderShops(); });
+    ["shopSearch", "shopDeptFilter", "shopYearFilter"].forEach((id) => {
+      document.getElementById(id).addEventListener("input", renderShops);
+    });
+
+    document.getElementById("openApplyShopBtn").onclick = () => document.getElementById("applyShopPanel").classList.remove("hidden");
+    document.getElementById("closeApplyShopBtn").onclick = () => document.getElementById("applyShopPanel").classList.add("hidden");
+    document.getElementById("submitShopBtn").onclick = async () => {
+      const status = document.getElementById("shopApplyStatus");
+      try {
+        await applyForShop(
+          profile,
+          {
+            shopName: document.getElementById("shName").value,
+            products: document.getElementById("shProducts").value,
+            description: document.getElementById("shDesc").value,
+            website: document.getElementById("shWebsite").value
+          },
+          document.getElementById("shStaffReg").value
+        );
+        status.textContent = "Shop submitted for Staff review!";
+      } catch (err) {
+        status.textContent = err.message;
+      }
+    };
+
+    // Init Tab + Default Chat Room
+    const initialHash = window.location.hash.replace("#", "") || allowedTabs[0];
+    switchTab(initialHash);
+    connectRoom("general");
   </script>
 </body>
 </html>
