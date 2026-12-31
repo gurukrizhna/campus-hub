@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Campus-Hub</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="min-h-screen bg-slate-950 text-slate-100">
+  <div class="min-h-screen flex flex-col md:flex-row max-w-7xl mx-auto">
+
+    <!-- PC Floating Left Sidebar -->
+    <aside id="desktopNav" class="hidden md:flex md:w-64 md:flex-col md:p-4 md:sticky md:top-0 md:h-screen">
+      <div class="flex-1 rounded-3xl border border-slate-800 bg-slate-900/90 p-4 flex flex-col gap-2">
+        <div class="px-3 py-2 font-bold text-lg">Campus-Hub</div>
+        <nav id="sidebarLinks" class="flex flex-col gap-1 mt-2"></nav>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <div class="flex-1 flex flex-col pb-24 md:pb-6">
+      <header class="sticky top-0 z-20 flex items-center justify-between px-4 py-3 bg-slate-950/90 backdrop-blur border-b border-slate-900">
+        <div>
+          <p id="greeting" class="font-semibold text-base">Hi, Student</p>
+          <p id="metaInfo" class="text-xs text-slate-400"></p>
+        </div>
+        <button id="notifBtn" class="relative rounded-full border border-slate-700 p-2.5 hover:bg-slate-800" aria-label="Notifications">
+          🔔
+          <span id="notifBadge" class="hidden absolute -top-1 -right-1 h-4 min-w-4 px-1 rounded-full bg-rose-500 text-[10px] font-bold flex items-center justify-center">0</span>
+        </button>
+      </header>
+
+      <main id="viewContainer" class="flex-1 p-4 space-y-4"></main>
+
+      <footer class="text-center text-xs text-slate-400 px-4 py-4">
+        Developed by <span class="font-semibold text-slate-200">N.GURUKRISHNA</span> ·
+        <a href="https://instagram.com/gurukrizhna" target="_blank" rel="noopener noreferrer"
+           class="text-indigo-400 underline">@gurukrizhna</a>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Mobile Floating Rounded Bottom Nav -->
+  <nav id="mobileNav" class="md:hidden fixed bottom-3 left-3 right-3 z-30 rounded-full border border-slate-700/90 bg-slate-900/95 backdrop-blur px-2 py-1.5 shadow-2xl flex items-center justify-around"></nav>
+
+  <script type="module">
+    import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { auth, db } from "./js/firebase-config.js";
+
+    const ALL_TABS = [
+      { id: "home", label: "Home", icon: "🏠" },
+      { id: "messages", label: "Messages", icon: "💬" },
+      { id: "shop", label: "Shop", icon: "🛍️" },
+      { id: "jobs", label: "Jobs", icon: "💼" },
+      { id: "account", label: "Account", icon: "👤" }
+    ];
+
+    const viewContainer = document.getElementById("viewContainer");
+    const sidebarLinks = document.getElementById("sidebarLinks");
+    const mobileNav = document.getElementById("mobileNav");
+    const greeting = document.getElementById("greeting");
+    const metaInfo = document.getElementById("metaInfo");
+
+    function safeText(el, text) {
+      el.textContent = String(text ?? "");
+    }
+
+    function tabsForRole(role) {
+      if (role === "company") return ALL_TABS.filter(t => t.id === "jobs");
+      return ALL_TABS;
+    }
+
+    function renderTab(tabId, profile) {
+      const role = profile.role;
+      if (role === "company" && tabId !== "jobs") {
+        viewContainer.innerHTML = `<div class="rounded-2xl border border-rose-800 bg-rose-950/40 p-4 text-sm">403 Access Denied: Company accounts only have Jobs access.</div>`;
+        return;
+      }
+
+      if (tabId === "home") {
+        viewContainer.innerHTML = `
+          <section class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+            <h2 class="font-semibold">Upcoming Events (${profile.department || "All"})</h2>
+            <p class="text-sm text-slate-400 mt-1">Department & university events will sync from Firestore.</p>
+          </section>
+          <section class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+            <h2 class="font-semibold">Class Timetable</h2>
+            <p class="text-sm text-slate-400 mt-1">Timetable view ready for ${role.toUpperCase()}.</p>
+          </section>`;
+      } else if (tabId === "messages") {
+        viewContainer.innerHTML = `
+          <section class="rounded-2xl border border-slate-800 bg-slate-900 p-4 space-y-3">
+            <h2 class="font-semibold">Messages & Requests</h2>
+            <input id="regSearch" placeholder="Search by Register Number (e.g. @5123147006)"
+              class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm" />
+            <button id="sendReqBtn" class="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium">Send Request</button>
+            <p class="text-xs text-slate-400">Cross-dept limit: 10/day · Rejected cooldown: 1 month · Profanity check active.</p>
+          </section>`;
+      } else if (tabId === "shop") {
+        viewContainer.innerHTML = `
+          <section class="rounded-2xl border border-slate-800 bg-slate-900 p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="font-semibold">Student Talent & Business Showcase</h2>
+              ${profile.hasApprovedStore ? `<button class="rounded-xl border border-indigo-500 px-3 py-1.5 text-xs">Manage My Store</button>` : ""}
+            </div>
+            <p class="text-xs text-slate-400">No prices/checkout. Editors, developers, dancers, creators & ventures (2-step Staff → HOD approval).</p>
+          </section>`;
+      } else if (tabId === "jobs") {
+        viewContainer.innerHTML = `
+          <section class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+            <h2 class="font-semibold">HOD-Approved Job Openings</h2>
+            <p class="text-sm text-slate-400 mt-1">Apply using your portfolio link.</p>
+          </section>`;
+      } else {
+        viewContainer.innerHTML = `
+          <section class="rounded-2xl border border-slate-800 bg-slate-900 p-4 space-y-2">
+            <h2 class="font-semibold">Account (Read-Only Identity)</h2>
+            <p class="text-sm text-slate-300">Handle: @${profile.regNo || ""}</p>
+            <p class="text-sm text-slate-300">Role: ${role}</p>
+            <button id="logoutBtn" class="mt-3 rounded-xl bg-slate-800 hover:bg-slate-700 px-4 py-2 text-sm">Sign Out</button>
+          </section>`;
+        document.getElementById("logoutBtn")?.addEventListener("click", () => signOut(auth));
+      }
+    }
+
+    function buildNav(profile) {
+      const allowed = tabsForRole(profile.role);
+      sidebarLinks.innerHTML = "";
+      mobileNav.innerHTML = "";
+
+      allowed.forEach((tab, idx) => {
+        const cls = "flex items-center gap-2 rounded-2xl px-3 py-2 text-sm hover:bg-slate-800 transition";
+        const sBtn = document.createElement("button");
+        sBtn.className = cls;
+        sBtn.textContent = `${tab.icon} ${tab.label}`;
+        sBtn.onclick = () => renderTab(tab.id, profile);
+        sidebarLinks.appendChild(sBtn);
+
+        const mBtn = document.createElement("button");
+        mBtn.className = "flex flex-col items-center justify-center rounded-full px-3 py-1.5 text-[11px] hover:bg-slate-800";
+        mBtn.innerHTML = `<span>${tab.icon}</span><span>${tab.label}</span>`;
+        mBtn.onclick = () => renderTab(tab.id, profile);
+        mobileNav.appendChild(mBtn);
+
+        if (idx === 0) renderTab(tab.id, profile);
+      });
+    }
+
+    onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        window.location.replace("./index.html");
+        return;
+      }
+      const snap = await getDoc(doc(db, "users_roster", user.uid));
+      if (!snap.exists()) {
+        await signOut(auth);
+        window.location.replace("./index.html");
+        return;
+      }
+      const profile = snap.data();
+      safeText(greeting, `Hi, ${profile.name || user.displayName || "User"}`);
+      safeText(metaInfo, `@${profile.regNo || ""} · ${profile.role || "student"} · ${profile.department || ""}`);
+      buildNav(profile);
+    });
+  </script>
+</body>
+</html>
