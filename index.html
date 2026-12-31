@@ -30,14 +30,15 @@
     import { auth, provider } from "./js/firebase-config.js";
 
     const SHEET_ID = "1am8jwqFcSesWAwWs54CpJv0Uw9WZmP89mo7DTQmmX88";
+    const SHEET_GID = "0";
     const SHEET_TAB = "Roster";
-    const FETCH_TIMEOUT_MS = 8000;
+    const FETCH_TIMEOUT_MS = 15000;
 
     const btn = document.getElementById("googleLoginBtn");
     const statusMsg = document.getElementById("statusMsg");
 
-    let activeVerifyPromise = null;
-    let lastVerifiedUid = null;
+    let activeVerify = null;
+    let lastUid = null;
 
     function setBusy(busy, label = "Continue with Google") {
       btn.disabled = busy;
@@ -46,43 +47,28 @@
 
     function parseCsvRows(csvText) {
       const rows = [];
-      let row = [];
-      let val = "";
-      let inQuotes = false;
-
+      let row = [], val = "", inQuotes = false;
       for (let i = 0; i < csvText.length; i++) {
-        const ch = csvText[i];
-        const next = csvText[i + 1];
-        if (ch === '"' && inQuotes && next === '"') {
-          val += '"';
-          i++;
-        } else if (ch === '"') {
-          inQuotes = !inQuotes;
-        } else if (ch === "," && !inQuotes) {
-          row.push(val);
-          val = "";
-        } else if ((ch === "\n" || ch === "\r") && !inQuotes) {
+        const ch = csvText[i], next = csvText[i + 1];
+        if (ch === '"' && inQuotes && next === '"') { val += '"'; i++; }
+        else if (ch === '"') { inQuotes = !inQuotes; }
+        else if (ch === "," && !inQuotes) { row.push(val); val = ""; }
+        else if ((ch === "\n" || ch === "\r") && !inQuotes) {
           if (ch === "\r" && next === "\n") i++;
           row.push(val);
           if (row.some((c) => c.trim() !== "")) rows.push(row);
-          row = [];
-          val = "";
-        } else {
-          val += ch;
-        }
+          row = []; val = "";
+        } else { val += ch; }
       }
       if (val.length || row.length) {
         row.push(val);
         if (row.some((c) => c.trim() !== "")) rows.push(row);
       }
-
       if (rows.length < 2) return [];
       const headers = rows[0].map((h) => h.trim());
       return rows.slice(1).map((r) => {
         const obj = {};
-        headers.forEach((h, idx) => {
-          obj[h] = (r[idx] ?? "").trim();
-        });
+        headers.forEach((h, idx) => { obj[h] = (r[idx] ?? "").trim(); });
         return obj;
       });
     }
@@ -100,22 +86,28 @@
     }
 
     async function fetchSheetRoster() {
-      const csvUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(SHEET_ID)}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(SHEET_TAB)}`;
-      const csvText = await fetchWithTimeout(csvUrl);
-      return parseCsvRows(csvText);
+      const urls = [
+        `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${SHEET_GID}`,
+        `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(SHEET_TAB)}`
+      ];
+      let lastErr = null;
+      for (const url of urls) {
+        try {
+          const text = await fetchWithTimeout(url);
+          if (text && !text.trim().startsWith("<!DOCTYPE")) return parseCsvRows(text);
+        } catch (err) { lastErr = err; }
+      }
+      throw lastErr || new Error("Sheet fetch failed");
     }
 
     async function verifyAndRoute(user) {
       if (!user) return;
-      if (activeVerifyPromise) return activeVerifyPromise;
-
-      activeVerifyPromise = (async () => {
+      if (activeVerify) return activeVerify;
+      activeVerify = (async () => {
         setBusy(true, "Checking roster...");
         try {
           statusMsg.textContent = "Checking university roster...";
           const email = (user.email || "").trim().toLowerCase();
-          console.log("AUTH_EMAIL:", email);
-
           if (!email) {
             sessionStorage.clear();
             await signOut(auth);
@@ -124,38 +116,38 @@
           }
 
           const rows = await fetchSheetRoster();
-          console.log("ROSTER_ROWS_COUNT:", rows.length);
-
-          const matched = rows.find(
-            (row) => String(row.email || "").trim().toLowerCase() === email
-          );
-          console.log("ROSTER_MATCH:", matched || null);
-
+          const matched = rows.find((r) => String(r.email || "").trim().toLowerCase() === email);
           if (!matched) {
             sessionStorage.clear();
-            lastVerifiedUid = null;
+            lastUid = null;
             await signOut(auth);
             statusMsg.textContent = `User not found (${email}). Contact your concerned HOD.`;
             return;
           }
 
-          lastVerifiedUid = user.uid;
-          sessionStorage.setItem("campus_role", String(matched.role || "student"));
-          sessionStorage.setItem("campus_reg", String(matched.regNo || ""));
-          sessionStorage.setItem("campus_name", String(matched.name || user.displayName || ""));
-          sessionStorage.setItem("campus_dept", String(matched.department || ""));
-          sessionStorage.setItem("campus_email", email);
+          lastUid = user.uid;
+          sessionStorage.setItem("campus_profile", JSON.stringify({
+            uid: user.uid,
+            email,
+            name: String(matched.name || user.displayName || "Student"),
+            role: String(matched.role || "student"),
+            regNo: String(matched.regNo || ""),
+            department: String(matched.department || ""),
+            year: String(matched.year || ""),
+            phone: String(matched.phone || "")
+          }));
           window.location.replace("./app.html");
         } catch (err) {
-          console.error("ROSTER_DEBUG:", err, auth.currentUser?.email);
-          statusMsg.textContent = "Could not read Google Sheet. Check Public access & SHEET_ID.";
+          console.error("ROSTER_DEBUG:", err);
+          statusMsg.textContent = err?.name === "AbortError"
+            ? "Mobile network timed out. Tap Continue with Google to retry."
+            : "Could not read Google Sheet. Check Public access.";
         } finally {
           setBusy(false);
-          activeVerifyPromise = null;
+          activeVerify = null;
         }
       })();
-
-      return activeVerifyPromise;
+      return activeVerify;
     }
 
     btn.addEventListener("click", async () => {
@@ -165,23 +157,19 @@
         const res = await signInWithPopup(auth, provider);
         await verifyAndRoute(res.user);
       } catch (err) {
-        console.error("Google sign-in failed:", err);
         const code = err?.code || "";
-        if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
-          statusMsg.textContent = "Sign-in cancelled.";
-        } else if (code === "auth/unauthorized-domain") {
-          statusMsg.textContent = "Domain not authorized in Firebase Auth settings.";
-        } else {
-          statusMsg.textContent = `Sign-in failed${code ? ` (${code})` : ""}.`;
-        }
+        statusMsg.textContent =
+          code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request"
+            ? "Sign-in cancelled."
+            : code === "auth/unauthorized-domain"
+              ? "Domain not authorized in Firebase Auth settings."
+              : `Sign-in failed${code ? ` (${code})` : ""}.`;
         setBusy(false);
       }
     });
 
     onAuthStateChanged(auth, (user) => {
-      if (user && user.uid !== lastVerifiedUid) {
-        verifyAndRoute(user);
-      }
+      if (user && user.uid !== lastUid) verifyAndRoute(user);
     });
   </script>
 </body>
