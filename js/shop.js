@@ -1,112 +1,167 @@
 import {
-  collection,
-  addDoc,
-  doc,
-  updateDoc,
-  deleteDoc,
-  query,
-  where,
-  getDocs,
+  ref,
+  push,
+  set,
+  get,
+  update,
+  remove,
+  onValue,
   serverTimestamp
-} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { isSafeHttpsUrl, escapeText } from "./security.js";
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import { rtdb } from "./firebase-config.js";
+import { sanitizePublicProfile } from "./security.js";
 
-export async function applyForShowcase(db, applicant, form) {
-  if (!form.ventureName || !form.category || !form.inChargeStaffEmail) {
-    throw new Error("Venture name, category, and in-charge staff are required.");
+const SHOPS_PATH = "shops";
+
+/**
+ * Student applies for a new shop and selects the staff reviewer.
+ */
+export async function applyForShop(ownerProfile, shopData, assignedStaffRegNo) {
+  const shopName = String(shopData.shopName || "").trim();
+  const description = String(shopData.description || "").trim();
+  const products = String(shopData.products || "").trim();
+  const website = String(shopData.website || "").trim();
+  const category = String(shopData.category || "General").trim();
+
+  if (!shopName || !description || !products || !assignedStaffRegNo) {
+    throw new Error("Shop name, description, products, and staff in-charge are required.");
   }
 
-  const safeLinks = (form.links || [])
-    .map(u => String(u || "").trim())
-    .filter(isSafeHttpsUrl);
+  const newShopRef = push(ref(rtdb, SHOPS_PATH));
+  const safeOwner = sanitizePublicProfile(ownerProfile);
 
-  if (form.hasWebsite && safeLinks.length === 0) {
-    throw new Error("Please enter a valid https:// website or portfolio URL.");
-  }
-
-  return addDoc(collection(db, "shops"), {
-    ownerUid: applicant.uid,
-    ownerRegNo: applicant.regNo,
-    ownerName: escapeText(applicant.name), // Non-sensitive only; NO phone number
-    department: applicant.department || "",
-    year: applicant.year || "",
-    ventureName: escapeText(form.ventureName).slice(0, 80),
-    category: form.category, // digital_tech | creators_talent | crafts_gifts | academic
-    bio: escapeText(form.bio || "").slice(0, 500),
-    hasWebsite: Boolean(form.hasWebsite),
-    links: safeLinks,
-    inChargeStaffEmail: String(form.inChargeStaffEmail).trim().toLowerCase(),
-    status: "pending_staff", // pending_staff -> pending_hod -> live | rejected_staff | rejected_hod
+  await set(newShopRef, {
+    id: newShopRef.key,
+    shopName,
+    description,
+    products,
+    category,
+    website: website || "",
+    owner: safeOwner, // phone/mobile strictly excluded
+    assignedStaffRegNo: String(assignedStaffRegNo).trim(),
+    status: "pending_staff",
     rejectReason: "",
-    timeline: {
-      submittedAt: new Date().toISOString(),
+    deskHistory: {
+      submittedAt: serverTimestamp(),
       staffReviewedAt: null,
       hodReviewedAt: null
     },
-    createdAt: serverTimestamp()
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  });
+
+  return newShopRef.key;
+}
+
+/**
+ * Stage 1: Staff reviews a shop request -> moves to pending_hod or rejected.
+ */
+export async function staffReviewShop(shopId, actorProfile, decision, reason = "") {
+  if (!["staff", "admin"].includes(actorProfile.role)) {
+    throw new Error("Only Staff or Admin can perform Stage 1 review.");
+  }
+  if (decision === "reject" && !String(reason).trim()) {
+    throw new Error("Rejection reason is mandatory.");
+  }
+
+  const updates =
+    decision === "approve"
+      ? {
+          status: "pending_hod",
+          rejectReason: "",
+          staffReviewer: sanitizePublicProfile(actorProfile),
+          "deskHistory/staffReviewedAt": serverTimestamp(),
+          updatedAt: serverTimestamp()
+        }
+      : {
+          status: "rejected",
+          rejectReason: String(reason).trim(),
+          staffReviewer: sanitizePublicProfile(actorProfile),
+          "deskHistory/staffReviewedAt": serverTimestamp(),
+          updatedAt: serverTimestamp()
+        };
+
+  await update(ref(rtdb, `${SHOPS_PATH}/${shopId}`), updates);
+}
+
+/**
+ * Stage 2: HOD reviews a staff-approved shop -> approved or rejected.
+ */
+export async function hodReviewShop(shopId, actorProfile, decision, reason = "") {
+  if (!["hod", "registrar", "admin"].includes(actorProfile.role)) {
+    throw new Error("Only HOD, Registrar, or Admin can perform Stage 2 approval.");
+  }
+  if (decision === "reject" && !String(reason).trim()) {
+    throw new Error("Rejection reason is mandatory.");
+  }
+
+  const snap = await get(ref(rtdb, `${SHOPS_PATH}/${shopId}`));
+  if (!snap.exists()) throw new Error("Shop not found.");
+  if (snap.val().status !== "pending_hod" && actorProfile.role !== "admin") {
+    throw new Error("This shop has not cleared Staff review yet.");
+  }
+
+  const updates =
+    decision === "approve"
+      ? {
+          status: "approved",
+          rejectReason: "",
+          hodReviewer: sanitizePublicProfile(actorProfile),
+          "deskHistory/hodReviewedAt": serverTimestamp(),
+          updatedAt: serverTimestamp()
+        }
+      : {
+          status: "rejected",
+          rejectReason: String(reason).trim(),
+          hodReviewer: sanitizePublicProfile(actorProfile),
+          "deskHistory/hodReviewedAt": serverTimestamp(),
+          updatedAt: serverTimestamp()
+        };
+
+  await update(ref(rtdb, `${SHOPS_PATH}/${shopId}`), updates);
+}
+
+/**
+ * Only HOD, Registrar, or Admin can permanently remove a shop. Staff cannot.
+ */
+export async function removeShop(shopId, actorProfile) {
+  if (!["hod", "registrar", "admin"].includes(actorProfile.role)) {
+    throw new Error("Only HOD, Registrar, or Admin can remove a shop.");
+  }
+  await remove(ref(rtdb, `${SHOPS_PATH}/${shopId}`));
+}
+
+/**
+ * Live listener for all shops (UI filters by status/role).
+ */
+export function subscribeShops(callback) {
+  const shopsRef = ref(rtdb, SHOPS_PATH);
+  return onValue(shopsRef, (snap) => {
+    const val = snap.val() || {};
+    const list = Object.values(val).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    callback(list);
   });
 }
 
-export async function staffReviewShop(db, shopId, approve, reason = "") {
-  const ref = doc(db, "shops", shopId);
-  if (approve) {
-    await updateDoc(ref, {
-      status: "pending_hod",
-      rejectReason: "",
-      "timeline.staffReviewedAt": new Date().toISOString()
-    });
-  } else {
-    if (!String(reason).trim()) throw new Error("Rejection reason is required.");
-    await updateDoc(ref, {
-      status: "rejected_staff",
-      rejectReason: escapeText(reason).slice(0, 300),
-      "timeline.staffReviewedAt": new Date().toISOString()
-    });
-  }
-}
+/**
+ * Search & filter approved shops by query, department, year, or category.
+ */
+export function filterShops(shops, { query = "", department = "", year = "", category = "" } = {}) {
+  const q = String(query).trim().toLowerCase();
+  const dept = String(department).trim().toLowerCase();
+  const yr = String(year).trim();
+  const cat = String(category).trim().toLowerCase();
 
-export async function hodReviewShop(db, shopId, approve, reason = "") {
-  const ref = doc(db, "shops", shopId);
-  if (approve) {
-    await updateDoc(ref, {
-      status: "live",
-      rejectReason: "",
-      "timeline.hodReviewedAt": new Date().toISOString()
-    });
-  } else {
-    if (!String(reason).trim()) throw new Error("Rejection reason is required.");
-    await updateDoc(ref, {
-      status: "rejected_hod",
-      rejectReason: escapeText(reason).slice(0, 300),
-      "timeline.hodReviewedAt": new Date().toISOString()
-    });
-  }
-}
+  return shops.filter((shop) => {
+    if (shop.status !== "approved") return false;
+    if (dept && String(shop.owner?.department || "").toLowerCase() !== dept) return false;
+    if (yr && String(shop.owner?.year || "") !== yr) return false;
+    if (cat && String(shop.category || "").toLowerCase() !== cat) return false;
 
-export async function hodRemoveShop(db, role, shopId) {
-  if (!["hod", "registrar", "admin"].includes(role)) {
-    throw new Error("Only HOD, Registrar, or Admin can remove a live shop.");
-  }
-  await deleteDoc(doc(db, "shops", shopId));
-}
-
-export async function searchShowcase(db, { keyword = "", department = "", year = "", category = "" }) {
-  const constraints = [where("status", "==", "live")];
-  if (department) constraints.push(where("department", "==", department));
-  if (year) constraints.push(where("year", "==", year));
-  if (category) constraints.push(where("category", "==", category));
-
-  const snap = await getDocs(query(collection(db, "shops"), ...constraints));
-  const kw = keyword.trim().toLowerCase();
-
-  return snap.docs
-    .map(d => ({ id: d.id, ...d.data() }))
-    .filter(item => {
-      if (!kw) return true;
-      return (
-        String(item.ventureName || "").toLowerCase().includes(kw) ||
-        String(item.bio || "").toLowerCase().includes(kw) ||
-        String(item.ownerName || "").toLowerCase().includes(kw)
-      );
-    });
+    if (q) {
+      const hay = `${shop.shopName} ${shop.products} ${shop.description} ${shop.owner?.name || ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
 }
