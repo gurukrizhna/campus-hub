@@ -8,8 +8,8 @@ const firebaseConfig = {
   databaseURL: "https://campus-hub-cfcfb-default-rtdb.asia-southeast1.firebasedatabase.app",
   projectId: "campus-hub-cfcfb",
   storageBucket: "campus-hub-cfcfb.firebasestorage.app",
-  messagingSenderId: "YOUR_SENDER_ID",
-  appId: "1:289879206046:web:YOUR_APP_ID"
+  messagingSenderId: "289879206046",
+  appId: "1:289879206046:web:922c864b6e0efe9763338f"
 };
 
 export const app = initializeApp(firebaseConfig);
