@@ -67,6 +67,7 @@
         sessionStorage.setItem("campus_reg", String(roster.regNo || ""));
         window.location.replace("./app.html");
       } catch (err) {
+        console.error("ROSTER_DEBUG:", err, auth.currentUser?.email);
         console.error("Roster verification failed:", err);
         statusMsg.textContent = `Verification error (${err?.code || "firestore"}). Check rules or console.`;
       } finally {
