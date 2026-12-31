@@ -4,7 +4,7 @@ import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebas
 import { getAnalytics, isSupported } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-analytics.js";
 
 const firebaseConfig = {
-  apiKey: "AIzaSyDYLbCE3KKTIhqNMXFPbsYJlyqkMJW3OOg",
+  apiKey: "AIzaSyA7ISX3jn9t0ITzrh-MiWyySAodjFkSsGQ",
   authDomain: "campus-hub-cfcfb.firebaseapp.com",
   projectId: "campus-hub-cfcfb",
   storageBucket: "campus-hub-cfcfb.firebasestorage.app",
